@@ -1,6 +1,7 @@
 import json
 import os
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -62,10 +63,26 @@ class DownloadTask:
         return self.cancelled.is_set()
 
 
+# Minimum seconds between progress events per task. yt-dlp can call the hook
+# hundreds of times a second on fragmented downloads, and a polling Socket.IO
+# client disconnects when more than 16 events pile up between two polls.
+PROGRESS_INTERVAL = 0.25
+
+
 def make_progress_hook(task: DownloadTask):
+    last_emit = float("-inf")
+
     def hook(info: dict):
+        nonlocal last_emit
         status = info.get("status")
         if status == "downloading":
+            # Check on every call, so throttling never delays a cancel.
+            if task.is_cancelled():
+                raise DownloadError("cancelled")
+            now = time.monotonic()
+            if now - last_emit < PROGRESS_INTERVAL:
+                return
+            last_emit = now
             downloaded = info.get("downloaded_bytes", 0) or 0
             total = info.get("total_bytes") or info.get("total_bytes_estimate")
             percent = 0.0
@@ -76,8 +93,6 @@ def make_progress_hook(task: DownloadTask):
                 message=f"Downloading {percent}%",
                 progress=percent,
             )
-            if task.is_cancelled():
-                raise DownloadError("cancelled")
         elif status == "finished":
             # This fires when a single stream finishes downloading, BEFORE any
             # merge/remux. The reported filename is a temporary per-format file
