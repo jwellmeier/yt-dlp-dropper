@@ -9,3 +9,5 @@ __pycache__/
 
 # Downloads now land in %USERPROFILE%\OneDrive\Downloads\ytdlp (outside the
 # repo), so nothing download-related needs to be ignored here anymore.
+
+.env

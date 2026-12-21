@@ -1,16 +1,23 @@
 services:
   backend:
     build: ./backend
+    restart: unless-stopped
+    # Unraid: set PUID=99 / PGID=100 (nobody:users) so files land with the
+    # share's normal ownership. Windows/Docker Desktop: leave unset (root).
+    user: "${PUID:-0}:${PGID:-0}"
     ports:
-      - "5000:5000"
+      # Host port is configurable because 5000 may already be taken (it is on
+      # unraidnuc). The container always listens on 5000.
+      - "${HOST_PORT:-5000}:5000"
     volumes:
-      # Bind-mount the host's OneDrive\Downloads folder (which already exists)
-      # into the container. The backend writes finished files to the "ytdlp"
-      # subfolder, creating it on startup if missing (see DOWNLOAD_DIR below),
-      # so completed downloads land in C:\Users\<you>\OneDrive\Downloads\ytdlp
-      # on the Windows host instead of staying inside the container.
+      # Host folder that finished downloads go into (in its "ytdlp" subfolder,
+      # created on startup if missing; see DOWNLOAD_DIR below).
+      #   Windows default: %USERPROFILE%\OneDrive\Downloads
+      #   Unraid: set DOWNLOAD_HOST_DIR, e.g. /mnt/user/downloads
       - type: bind
-        source: ${USERPROFILE}/OneDrive/Downloads
+        source: ${DOWNLOAD_HOST_DIR:-${USERPROFILE}/OneDrive/Downloads}
         target: /output
     environment:
       - DOWNLOAD_DIR=/output/ytdlp
+      # Writable home for yt-dlp's and deno's caches when running as non-root.
+      - HOME=/tmp
