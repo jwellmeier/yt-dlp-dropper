@@ -1,0 +1,12 @@
+# Optional: move finished downloads into a library folder.
+# Enable by adding this file to COMPOSE_FILE in .env (see .env.unraid.example)
+# and setting FINAL_HOST_DIR. DOWNLOAD_HOST_DIR/ytdlp then only holds
+# in-progress downloads.
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${FINAL_HOST_DIR:?set FINAL_HOST_DIR in .env}
+        target: /final
+    environment:
+      - FINAL_DIR=/final

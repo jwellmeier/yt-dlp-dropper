@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -11,6 +12,13 @@ from yt_dlp import DownloadError, YoutubeDL
 
 DOWNLOAD_DIR = Path(os.environ.get("DOWNLOAD_DIR", "/downloads"))
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+# Optional library folder. When set, each finished file (after all merging and
+# postprocessing) is moved here from DOWNLOAD_DIR, which then only holds
+# in-progress work.
+FINAL_DIR = Path(os.environ["FINAL_DIR"]) if os.environ.get("FINAL_DIR") else None
+if FINAL_DIR:
+    FINAL_DIR.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
@@ -121,6 +129,40 @@ def make_postprocessor_hook(task: DownloadTask):
     return hook
 
 
+def _unique_path(path: Path) -> Path:
+    """Return path, or "name (n).ext" if something already exists there."""
+    candidate, n = path, 1
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem} ({n}){path.suffix}")
+        n += 1
+    return candidate
+
+
+def move_to_final(src: Path) -> Path:
+    """Move a finished download into FINAL_DIR without exposing a partial file.
+
+    DOWNLOAD_DIR and FINAL_DIR are usually separate bind mounts, so a plain
+    rename fails with EXDEV. Then the file is copied under a temporary name and
+    renamed once complete, so media servers scanning FINAL_DIR never pick up a
+    half-written file; the source is deleted only after that succeeds.
+    """
+    dest = _unique_path(FINAL_DIR / src.name)
+    try:
+        os.rename(src, dest)
+        return dest
+    except OSError:
+        pass
+    tmp = dest.with_name(dest.name + ".moving")
+    try:
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    src.unlink()
+    return dest
+
+
 def download_worker(task: DownloadTask):
     task.set_status("downloading", message="Starting download")
 
@@ -151,6 +193,9 @@ def download_worker(task: DownloadTask):
         # postprocessing (merge/remux to mp4) is done. task.filename now holds
         # the final on-disk path (set by the postprocessor hook, or the
         # progress hook for single-file downloads with no postprocessing).
+        if FINAL_DIR and task.filename and Path(task.filename).is_file():
+            task.set_status("processing", message="Moving to library", progress=100.0)
+            task.filename = str(move_to_final(Path(task.filename)))
         final_name = os.path.basename(task.filename) if task.filename else None
         task.set_status(
             "completed",

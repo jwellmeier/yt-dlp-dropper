@@ -42,6 +42,7 @@ python app.py   # defaults to http://127.0.0.1:5000
 - `POST /cancel/<task_id>` — sets `task.cancelled` (a `threading.Event`); the progress hook raises `DownloadError("cancelled")` on next hook call
 - `download_worker` uses `yt-dlp` with `make_progress_hook` which checks `task.is_cancelled()` and broadcasts `download_event` via Socket.IO to all clients
 - Downloads land in `${DOWNLOAD_HOST_DIR}/ytdlp` on the host (default `%USERPROFILE%\OneDrive\Downloads\ytdlp`): `docker-compose.yml` bind-mounts that folder → `/output`, and the backend writes to `DOWNLOAD_DIR=/output/ytdlp` (created on startup via `mkdir(parents=True, exist_ok=True)`)
+- Optional `FINAL_DIR` (enabled by `docker-compose.final.yml` via `COMPOSE_FILE` in `.env`, host folder `FINAL_HOST_DIR` → `/final`): after `ydl.download` returns, `move_to_final` moves the finished file there — rename if possible, else copy to `<name>.moving` + `os.replace` so media servers never see a partial file; clashes get a ` (n)` suffix. `DOWNLOAD_DIR` then only holds in-progress work
 
 **Key data flow:** frontend drops URL → `POST /download` → backend emits `download_event` via Socket.IO → `BackendClient.on_download_event` fires `task_event` signal → `ProgressWindow.handle_task_event` updates model and widget
 
