@@ -264,7 +264,7 @@ _ICON_SVG = """\
 _MANIFEST = json.dumps({
     "name": "yt-dlp Dropper",
     "short_name": "yt-dlp",
-    "description": "Queue video downloads to your PC from your phone",
+    "description": "Queue video downloads on your server from your phone",
     "display": "standalone",
     "orientation": "portrait",
     "background_color": "#0f0f1a",
@@ -403,8 +403,9 @@ button:active{opacity:.7}
   </ol>
   <p class="note">
     <strong>⚠ iOS requires HTTPS</strong> for the share-sheet target to register.<br>
-    Easiest fix: install <a href="https://tailscale.com" target="_blank">Tailscale</a> on both your PC and iPhone,
-    then open this page at <code>https://&lt;pc-name&gt;.ts.net:5000</code> instead.<br><br>
+    Easiest fix: put <code>tailscale serve</code> in front of the backend
+    (see <a href="https://github.com/jwellmeier/yt-dlp-dropper/blob/master/IPHONE_SETUP.md" target="_blank">IPHONE_SETUP.md</a>),
+    then open this page at <code>https://&lt;host&gt;.ts.net:&lt;port&gt;</code> instead.<br><br>
     Prefer plain HTTP over your local network? Use the
     <strong>iOS Shortcut</strong> method in
     <a href="https://github.com/jwellmeier/yt-dlp-dropper/blob/master/IPHONE_SETUP.md" target="_blank">IPHONE_SETUP.md</a>
@@ -567,7 +568,7 @@ async function run() {
     if (r.ok) {
       heading.textContent = 'Queued!';
       body.innerHTML = '<div class="big-icon">\\u2713</div>'
-                     + '<p class="ok-label">Download queued on your PC</p>'
+                     + '<p class="ok-label">Download queued</p>'
                      + '<p class="sub">You can close this tab.</p>'
                      + '<a class="btn" href="/">Done</a>';
       // window.close() only works in certain contexts; try anyway, then fall

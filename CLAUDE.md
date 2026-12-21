@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A local Windows media downloader: a PySide6 system-tray GUI frontend (`app.py`) paired with a Dockerized Flask + yt-dlp backend (`backend/server.py`). The frontend communicates with the backend over HTTP REST and Socket.IO for real-time progress events.
+A media downloader: a PySide6 system-tray GUI frontend (`app.py`, Windows) paired with a Dockerized Flask + yt-dlp backend (`backend/server.py`) that runs locally or on a home server. The frontend communicates with the backend over HTTP REST and Socket.IO for real-time progress events.
 
 ## Running the App
 
