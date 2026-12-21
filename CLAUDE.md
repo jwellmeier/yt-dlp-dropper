@@ -8,20 +8,22 @@ A local Windows media downloader: a PySide6 system-tray GUI frontend (`app.py`) 
 
 ## Running the App
 
-Start the backend (required first):
+The backend can run on any Docker host. `docker-compose.yml` reads `HOST_PORT`, `DOWNLOAD_HOST_DIR` and `PUID`/`PGID` from an optional `.env`; with none, it uses the Windows defaults (port 5000, `%USERPROFILE%\OneDrive\Downloads\ytdlp`, root).
+
+Remote (e.g. Unraid) — clone the repo on the server, then:
+```bash
+cp .env.unraid.example .env   # adjust port / download folder
+docker compose -p yt-dlp-dropper up -d --build
+```
+Point the tray app at it with a persistent user env var:
 ```powershell
-cd C:\Users\jwell\OneDrive\Documents\Code\yt-dlp-dropper
+setx YTDLP_BACKEND_URL "http://<server>:<HOST_PORT>"
+```
+
+Local on Windows:
+```powershell
 docker compose up --build
-```
-
-Run the frontend tray app:
-```powershell
-python app.py
-```
-
-Override the backend address if needed:
-```powershell
-$env:YTDLP_BACKEND_URL = "http://127.0.0.1:5000"; python app.py
+python app.py   # defaults to http://127.0.0.1:5000
 ```
 
 ## Architecture
@@ -39,7 +41,7 @@ $env:YTDLP_BACKEND_URL = "http://127.0.0.1:5000"; python app.py
 - `POST /download` — spawns a daemon thread running `download_worker`; returns 202 immediately
 - `POST /cancel/<task_id>` — sets `task.cancelled` (a `threading.Event`); the progress hook raises `DownloadError("cancelled")` on next hook call
 - `download_worker` uses `yt-dlp` with `make_progress_hook` which checks `task.is_cancelled()` and broadcasts `download_event` via Socket.IO to all clients
-- Downloads land in the host's `%USERPROFILE%\OneDrive\Downloads\ytdlp` folder: `docker-compose.yml` bind-mounts `${USERPROFILE}/OneDrive/Downloads` → `/output`, and the backend writes to `DOWNLOAD_DIR=/output/ytdlp` (created on startup via `mkdir(parents=True, exist_ok=True)`)
+- Downloads land in `${DOWNLOAD_HOST_DIR}/ytdlp` on the host (default `%USERPROFILE%\OneDrive\Downloads\ytdlp`): `docker-compose.yml` bind-mounts that folder → `/output`, and the backend writes to `DOWNLOAD_DIR=/output/ytdlp` (created on startup via `mkdir(parents=True, exist_ok=True)`)
 
 **Key data flow:** frontend drops URL → `POST /download` → backend emits `download_event` via Socket.IO → `BackendClient.on_download_event` fires `task_event` signal → `ProgressWindow.handle_task_event` updates model and widget
 
