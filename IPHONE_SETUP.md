@@ -2,6 +2,8 @@
 
 Two ways to send a video URL from your iPhone browser directly to the yt-dlp Dropper backend. Choose one or use both.
 
+Throughout this guide, **backend host** means the machine running the Docker backend (your home server, or your Windows PC), and **port** means its `HOST_PORT` (`5000` unless you changed it in `.env`).
+
 | | **iOS Shortcut** | **PWA Share Target** |
 |---|---|---|
 | Works over plain HTTP | ✅ | ❌ (needs HTTPS) |
@@ -14,16 +16,14 @@ Two ways to send a video URL from your iPhone browser directly to the yt-dlp Dro
 
 ## Option A — iOS Shortcut (recommended for plain HTTP / LAN)
 
-This is the fastest path. The shortcut appears in every browser's share sheet and POSTs the URL straight to the backend over your local Wi-Fi.
+This is the fastest path. The shortcut appears in every browser's share sheet and POSTs the URL straight to the backend.
 
-### 1. Find your PC's local IP
+### 1. Find the backend host's address
 
-On the Windows machine running the backend:
+Use one the iPhone can reach:
 
-```powershell
-(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias Wi-Fi).IPAddress
-# e.g. 192.168.1.42
-```
+- **Its LAN IP**, when the iPhone is on the same Wi-Fi. On Unraid it's shown on the Dashboard; on Windows run `(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias Wi-Fi).IPAddress`.
+- **Its Tailscale name** (`<host>` or `<host>.<tailnet>.ts.net`), if both devices are on Tailscale. This also works away from home.
 
 ### 2. Create the shortcut on your iPhone
 
@@ -31,7 +31,7 @@ On the Windows machine running the backend:
 2. Tap **+** (top right) to create a new shortcut.
 3. Tap **Add Action** → search **"Get Contents of URL"** → select it.
 4. Configure the action:
-   - **URL**: `http://192.168.1.42:5000/download` *(replace with your PC's IP)*
+   - **URL**: `http://<address>:<port>/download` *(e.g. `http://192.168.1.42:5000/download`)*
    - **Method**: POST
    - **Request Body**: JSON
    - Add a JSON key **`url`** with value **Shortcut Input** (tap the blue token button to pick it from the variables list)
@@ -48,7 +48,7 @@ On the Windows machine running the backend:
 
 Open any video in Safari, Chrome, or DuckDuckGo → tap the **Share ↑** button → scroll to your shortcut → tap it. A notification briefly confirms the POST succeeded (or shows an error if the backend is unreachable).
 
-> **Tip:** If the backend isn't reachable from the shortcut, check that Docker is running and that your iPhone and PC are on the **same Wi-Fi network**. If you've set a Windows Firewall rule, make sure port 5000 is allowed for Private networks.
+> **Tip:** If the shortcut can't reach the backend, check that the container is running and that the iPhone is on the same network (or on Tailscale). A backend on Windows also needs the port allowed in Windows Defender Firewall for Private networks.
 
 ---
 
@@ -58,50 +58,22 @@ The backend itself serves a small installable web app. Once installed to the iPh
 
 ### Why HTTPS?
 
-iOS Safari only registers a PWA as a share target when the page was loaded over **HTTPS**. Plain `http://192.168.x.x:5000` won't work for installation (the share-sheet entry never appears).
+iOS Safari only registers a PWA as a share target when the page was loaded over **HTTPS**. Plain `http://192.168.x.x:<port>` won't work for installation (the share-sheet entry never appears).
 
-### Recommended: Tailscale (free, 5-min setup)
+### Recommended: Tailscale Serve (free, no code changes)
 
-[Tailscale](https://tailscale.com) creates an encrypted mesh network between your devices and gives each machine a stable `*.ts.net` hostname with automatic HTTPS certificates — no port forwarding, no self-signed cert hassle.
+[Tailscale](https://tailscale.com) gives each machine a stable `*.ts.net` name with a valid HTTPS certificate, and `tailscale serve` puts HTTPS in front of the backend without touching it.
 
-1. **Install Tailscale** on your Windows PC and your iPhone (both free).
-2. Sign in to the same Tailscale account on both devices.
-3. On the Windows PC, enable HTTPS certificates for the machine:
-   ```powershell
-   tailscale cert <your-machine-name>.ts.net
-   # Tailscale prints the cert + key paths
+1. **Install Tailscale** on the backend host and your iPhone, signed in to the same account. (On Unraid, use the Tailscale plugin.) Make sure MagicDNS and HTTPS certificates are enabled in the Tailscale admin console under **DNS**.
+2. On the backend host, serve the backend over HTTPS. Pick an HTTPS port **different from `HOST_PORT`**, since Docker already listens on that one, for example `HOST_PORT + 1`:
+   ```bash
+   tailscale serve --bg --https=<https-port> http://127.0.0.1:<port>
+   tailscale serve status   # shows the https://<host>.<tailnet>.ts.net:<https-port> URL
    ```
-4. Pass the cert paths to the backend. Add these environment variables to `docker-compose.yml`:
-   ```yaml
-   environment:
-     - DOWNLOAD_DIR=/output/ytdlp
-     - SSL_CERT=/certs/cert.pem
-     - SSL_KEY=/certs/key.pem
-   volumes:
-     - type: bind
-       source: ${USERPROFILE}/OneDrive/Downloads
-       target: /output
-     - type: bind
-       source: C:/path/to/tailscale/certs   # folder holding cert.pem + key.pem
-       target: /certs
-   ```
-   Then update `server.py`'s `socketio.run(...)` call to pass `ssl_context`:
-   ```python
-   import ssl, os
-   cert = os.environ.get("SSL_CERT")
-   key  = os.environ.get("SSL_KEY")
-   ctx  = None
-   if cert and key:
-       ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-       ctx.load_cert_chain(cert, key)
-   socketio.run(app, host="0.0.0.0", port=5000,
-                allow_unsafe_werkzeug=True, ssl_context=ctx)
-   ```
-5. Rebuild: `docker compose up --build`.
 
 ### Install the PWA
 
-1. On your iPhone, open **Safari** and navigate to `https://<your-machine>.ts.net:5000`.
+1. On your iPhone, open **Safari** and go to `https://<host>.<tailnet>.ts.net:<https-port>`.
 2. Tap the **Share ↑** button → **Add to Home Screen** → **Add**.
 3. A new icon ("yt-dlp") appears on your home screen.
 
@@ -115,8 +87,8 @@ Open any video in any browser → **Share ↑** → **yt-dlp Dropper** (scroll t
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Shortcut returns error | Backend not running or wrong IP | Run `docker compose up`, verify IP with `ipconfig` |
-| Share sheet entry missing | PWA not installed / no HTTPS | Use Tailscale; re-add to Home Screen |
+| Shortcut returns error | Backend not running, or wrong address/port | Check the container is up (`docker compose ps`); open `http://<address>:<port>/health` in Safari — it should show `{"status":"ok"}` |
+| Share sheet entry missing | PWA not installed / no HTTPS | Use Tailscale Serve; re-add to Home Screen |
 | "No URL found" on share page | App shared text, not a URL | Some apps (Reddit, Twitter) put the URL in the `text` field — the share page handles this automatically |
-| Download starts but stalls | yt-dlp JS challenge issue | Already handled by deno in the Dockerfile; run `docker compose up --build` to pull a fresh yt-dlp |
-| Port 5000 unreachable from iPhone | Windows Firewall blocking | Allow port 5000 in Windows Defender Firewall → Inbound Rules |
+| Download starts but stalls | yt-dlp JS challenge issue | Already handled by deno in the Dockerfile; rebuild with `docker compose up --build` to pull a fresh yt-dlp |
+| Port unreachable from iPhone (Windows backend) | Windows Firewall blocking | Allow the port in Windows Defender Firewall → Inbound Rules |
